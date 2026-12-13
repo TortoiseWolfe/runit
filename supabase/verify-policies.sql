@@ -2851,6 +2851,19 @@ begin
   execute 'set local role authenticated';
   g1 := public.join_event(public.demo_event_code(), 'Guest 0001', true);
   out := out || format('%s a stranger joins the demo party with its public code', case when g1 is not null then 'PASS' else 'FAIL' end);
+  for i in 1..3 loop
+    insert into public.photos (id,event_id,folder_id,uploaded_by_guest_id,uploaded_by_name,hue,storage_path)
+    select gen_random_uuid(), e.id, e.active_folder_id, g1, 'Guest 0001', i, null
+      from public.events e where e.code = public.demo_event_code();
+  end loop;
+  begin
+    insert into public.photos (id,event_id,folder_id,uploaded_by_guest_id,uploaded_by_name,hue,storage_path)
+    select gen_random_uuid(), e.id, e.active_folder_id, g1, 'Guest 0001', 4, null
+      from public.events e where e.code = public.demo_event_code();
+    out := out || 'FAIL one stranger sent a fourth photo to the demo party';
+  exception when others then
+    out := out || format('%s one stranger is held to three photos in the demo party (%s)', case when sqlstate = '54023' then 'PASS' else 'FAIL' end, sqlstate);
+  end;
   begin
     insert into public.broadcasts (event_id, author_name, author_role_label, kind, body)
     select e.id, 'Guest 0001', 'Host', 'announcement', 'free pizza' from public.events e where e.code = public.demo_event_code();

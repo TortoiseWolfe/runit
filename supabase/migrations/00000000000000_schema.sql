@@ -1721,6 +1721,16 @@ begin
   if exists (select 1 from public.events e
               where e.id = new.event_id and e.code = public.demo_event_code()) then
     v_cap := 40;
+    -- ...AND NO ONE STRANGER MAY TAKE MORE THAN THREE OF THEM, or one person could fill the
+    -- shared album and shut every later visitor out until the sweep clears it (about an hour).
+    -- Filling it now takes a dozen separate sign-ins, each under the project's own sign-in rate
+    -- limit. The error is the same album_full the client already words for a full album.
+    if new.uploaded_by_guest_id is not null
+       and (select count(*) from public.photos
+             where event_id = new.event_id
+               and uploaded_by_guest_id = new.uploaded_by_guest_id) >= 3 then
+      raise exception 'album_full' using errcode = '54023';
+    end if;
   end if;
   if v_cap is not null then
     select count(*) into v_n from public.photos where event_id = new.event_id;
