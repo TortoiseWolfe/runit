@@ -88,6 +88,14 @@ export interface Seed {
    */
   preview: EventPreview | null;
   /**
+   * An event a code can JOIN although the person is standing in none (`event: null`).
+   *
+   * That is what the standing demo party is to a cold visitor: no event on screen, a code the
+   * database accepts, and a join that makes the event current. `joinAsGuest` promotes it on a
+   * matching code. Absent for every other world, where a join needs the event already current.
+   */
+  joinable?: RunitEvent;
+  /**
    * The events this identity is staff at (#17). Optional, and empty is the honest
    * default: most worlds here are a GUEST's, and a guest hosts nothing.
    *
@@ -250,6 +258,7 @@ const byVotesDesc = (a: SongRequest, b: SongRequest) =>
 export class MemoryRepository implements RunitRepository {
   private ev: RunitEvent | null;
   private previewable: EventPreview | null;
+  private joinable: RunitEvent | null;
   /**
    * #89's wrong-code budget, as `join_event` and `event_preview` keep it: twenty misses, then
    * every lookup refused -- a correct code included -- because the database refuses before it
@@ -460,6 +469,7 @@ export class MemoryRepository implements RunitRepository {
     this.transfer = opts.transfer ?? (async () => {});
     this.ev = seed.event ? { ...seed.event } : null;
     this.previewable = seed.preview ? { ...seed.preview } : null;
+    this.joinable = seed.joinable ? { ...seed.joinable } : null;
     this.hostList = [...seed.hosts];
     this.broadcastList = [...seed.broadcasts];
     this.scheduleList = [...seed.schedule];
@@ -726,6 +736,11 @@ export class MemoryRepository implements RunitRepository {
       // The canvas sets joined:true unconditionally -- it never validates the
       // code and never checks capacity. Both are real failure modes.
       this.spendCodeBudget();
+      // A code the database would accept for an event the caller is not yet in: it becomes
+      // current, exactly as `join_event` makes it readable through `events_read`.
+      if (!this.ev && this.joinable && code.trim().toUpperCase() === this.joinable.code) {
+        this.ev = { ...this.joinable };
+      }
       if (code.trim().toUpperCase() !== this.ev?.code) {
         this.codeMisses += 1;
         throw new JoinError('unknown_code');

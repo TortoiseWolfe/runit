@@ -1716,6 +1716,12 @@ begin
   select tl.max_photos into v_cap
     from public.tier_limits tl join public.events e on e.tier = tl.tier
    where e.id = new.event_id;
+  -- THE STANDING DEMO PARTY HOLDS FORTY, whatever its tier says: any stranger can upload to it,
+  -- so its album has to have a ceiling the Event plan's "unlimited" does not give it.
+  if exists (select 1 from public.events e
+              where e.id = new.event_id and e.code = public.demo_event_code()) then
+    v_cap := 40;
+  end if;
   if v_cap is not null then
     select count(*) into v_n from public.photos where event_id = new.event_id;
     if v_n >= v_cap then
@@ -2663,6 +2669,127 @@ language sql stable security definer set search_path = public as $$
 $$;
 revoke execute on function public.legacy_code_errors() from public, anon, authenticated;
 
+-- ========================================================================
+-- THE STANDING DEMO PARTY -- a party a stranger can walk into with no code (.TECH No Excuses)
+-- ========================================================================
+--
+-- The website's "No code? Try the demo party" button joins this event through the ORDINARY
+-- `join_event`, as an anonymous guest with a made-up name. There is no second door: a code
+-- typed by hand reaches the same room, and every rule below is the guest rule, not an
+-- exception to it.
+--
+-- WHAT A STRANGER CAN DO: read, add or vote for a song, send a photo (it lands `pending`
+-- because `photo_moderation` is ON, so only its sender can see it), rename themselves, report
+-- and block. WHAT THEY CANNOT: post an announcement, touch the run of show, or reach any host
+-- control -- and nobody ever holds the host seat, because `demo_reset()` deletes every `hosts`
+-- row of this event, so no photo is ever approved into view and nothing a stranger sends is
+-- shown to another stranger except a song title and a made-up name.
+--
+-- ONE SETTING: the code is `app_settings.demo_event_code`, mirrored in `src/lib/demo.ts`
+-- (`demo.test.ts` reads this file to fail on drift).
+insert into public.app_settings (key, value) values ('demo_event_code', '"TRYRUN"'::jsonb)
+on conflict (key) do nothing;
+
+create or replace function public.demo_event_code() returns text
+language sql stable security definer set search_path = public as $$
+  select coalesce((select value #>> '{}' from public.app_settings where key = 'demo_event_code'), 'TRYRUN');
+$$;
+-- Authenticated may ask (the client does not, but a policy or a test might); nobody else.
+revoke execute on function public.demo_event_code() from public, anon;
+grant  execute on function public.demo_event_code() to authenticated;
+
+-- THE HOURLY RESET. It makes the demo party if it does not exist and puts it back to its
+-- starting state if it does, so it is also the seed: `select public.demo_reset();` is the
+-- whole deployment step. SECURITY DEFINER and revoked from every client role, because it
+-- deletes guests.
+--
+-- WHAT IT DELETES: every guest (cascading their votes, blocks and reads), every song request,
+-- every report, every announcement, the run of show, the host seats, and the seeded photo
+-- tiles. WHAT IT DELIBERATELY DOES NOT DELETE: a photo row that carries bytes, and the folder
+-- it sits in. `event_photos_delete` and the sweep need the row to name the object, and a
+-- `folders` delete cascades into `photos` -- so removing either from here would strand a
+-- stranger's picture in storage with nothing able to find it. Those rows are the SWEEP's:
+-- `photos_past_retention` lists a demo upload an hour after it was sent, and the Edge Function
+-- removes bytes first, row second. The guest is gone by then, so nobody can see the row.
+--
+-- A SESSION OLDER THAN THE RESET LOSES ITS SEAT. Tapping the demo button again takes a new one;
+-- the cost of a simple reset is that somebody mid-demo at the top of the hour is told something
+-- failed, once, and the fix is the button they just used.
+create or replace function public.demo_reset() returns uuid
+language plpgsql security definer set search_path = public as $$
+declare
+  v_code   text := public.demo_event_code();
+  v_event  uuid;
+  v_folder uuid;
+begin
+  select id into v_event from public.events where code = v_code;
+
+  if v_event is null then
+    insert into public.events (code, name, venue, starts_at, timezone, doors_label, tier, photo_moderation)
+    values (v_code, 'RunIt demo party', 'Your phone, right now', now(),
+            'America/New_York', 'Open all day', 'event', true)
+    returning id into v_event;
+  else
+    update public.events
+       set name = 'RunIt demo party', venue = 'Your phone, right now', starts_at = now(),
+           timezone = 'America/New_York', doors_label = 'Open all day', tier = 'event',
+           photo_moderation = true, now_schedule_item_id = null
+     where id = v_event;
+  end if;
+
+  delete from public.reports      where event_id = v_event;
+  delete from public.song_requests where event_id = v_event;
+  delete from public.now_playing  where event_id = v_event;
+  delete from public.broadcasts   where event_id = v_event;
+  delete from public.schedule_items where event_id = v_event;
+  delete from public.hosts        where event_id = v_event;
+  delete from public.guests       where event_id = v_event;
+  -- Seeded tiles only: a row with bytes is the sweep's, for the reason above.
+  delete from public.photos       where event_id = v_event and storage_path is null;
+
+  select id into v_folder from public.folders
+   where event_id = v_event order by position limit 1;
+  if v_folder is null then
+    insert into public.folders (event_id, name, position) values (v_event, 'Everyone', 0)
+    returning id into v_folder;
+  end if;
+  update public.events set active_folder_id = v_folder where id = v_event;
+
+  insert into public.schedule_items (event_id, position, time_label, title, place) values
+    (v_event, 1, 'Now',   'Look around',            'This screen'),
+    (v_event, 2, 'Next',  'Add a song',             'Music tab'),
+    (v_event, 3, 'Then',  'Send a photo',           'Photos tab');
+
+  insert into public.broadcasts (event_id, author_name, author_role_label, kind, body, pinned) values
+    (v_event, 'RunIt', 'Host', 'announcement',
+     'This is a practice party. Try the Music and Photos tabs -- it clears itself every hour.', true),
+    (v_event, 'RunIt', 'Host', 'announcement',
+     'Photos you send here wait for a host, so only you can see them. Nobody holds the host seat.', false);
+
+  insert into public.song_requests (event_id, title, artist, requested_by_name, status, vote_count) values
+    (v_event, 'September',     'Earth, Wind & Fire', 'RunIt', 'accepted', 0),
+    (v_event, 'Dancing Queen', 'ABBA',               'RunIt', 'pending',  0),
+    (v_event, 'Superstition',  'Stevie Wonder',      'RunIt', 'pending',  0);
+
+  -- Inserted pending, then approved: `photos_set_status` decides on INSERT, so naming
+  -- `approved` in the INSERT would be silently overwritten (#50).
+  insert into public.photos (event_id, folder_id, uploaded_by_name, hue) values
+    (v_event, v_folder, 'RunIt', 24),
+    (v_event, v_folder, 'RunIt', 152),
+    (v_event, v_folder, 'RunIt', 287);
+  update public.photos set status = 'approved'
+   where event_id = v_event and storage_path is null;
+
+  return v_event;
+end $$;
+revoke execute on function public.demo_reset() from public, anon, authenticated;
+
+-- SCHEDULED BY HAND, like the retention sweep (`cron.schedule` needs the extension and the
+-- Vault secrets, which no migration here creates). Hourly reset at :00, and the photo sweep
+-- again at :05 so a stranger's upload is gone within about an hour and five minutes:
+--   select cron.schedule('demo-reset',       '0 * * * *', $c$select public.demo_reset()$c$);
+--   select cron.schedule('demo-photo-sweep', '5 * * * *', $c$select public.run_photo_sweep()$c$);
+
 create or replace function public.set_event_tier(p_event uuid, p_tier text) returns text
 language plpgsql security definer set search_path = public as $$
 begin
@@ -2782,15 +2909,24 @@ returns table (
 -- creation; an event logged the day after it happened gets a day more, which harms nobody).
 language sql stable security definer set search_path = public as $$
   select p.id, p.storage_path, p.thumb_path, e.code,
-         greatest(e.starts_at, e.created_at) + make_interval(days => tl.album_retention_days)
+         case when e.code = public.demo_event_code() and p.storage_path is not null
+              then p.created_at + interval '1 hour'
+              else greatest(e.starts_at, e.created_at) + make_interval(days => tl.album_retention_days)
+         end
     from public.photos p
     join public.events e on e.id = p.event_id
     join public.tier_limits tl on tl.tier = e.tier
-   where tl.album_retention_days is not null
-     and now() > greatest(e.starts_at, e.created_at) + make_interval(days => tl.album_retention_days)
+   where (tl.album_retention_days is not null
+          and now() > greatest(e.starts_at, e.created_at) + make_interval(days => tl.album_retention_days))
+      -- THE STANDING DEMO PARTY KEEPS A STRANGER'S UPLOAD FOR AN HOUR, NOT A YEAR. Only rows
+      -- that carry real bytes (`storage_path` set): the seeded tiles have none and are
+      -- re-made by `demo_reset()` rather than swept.
+      or (e.code = public.demo_event_code()
+          and p.storage_path is not null
+          and p.created_at < now() - interval '1 hour')
    -- Oldest first, so a bounded run always makes progress on the worst backlog rather than
    -- picking at whatever the planner returned.
-   order by greatest(e.starts_at, e.created_at)
+   order by 5
    limit greatest(coalesce(p_limit, 200), 0);
 $$;
 

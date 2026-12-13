@@ -68,6 +68,23 @@ export const INVITE_ORIGIN = 'https://runit-app.pages.dev';
 export const RETIRED_ORIGINS: readonly string[] = [];
 
 /**
+ * ADDRESSES THAT SERVE THE SAME APP BESIDE `INVITE_ORIGIN` -- the public .tech domain, once
+ * it exists (.TECH No Excuses). THIS LIST IS THE ONE SETTING.
+ *
+ * `pnpm site:add-origin https://<domain>` writes it, and writes the one other file that must
+ * agree with it (`supabase/functions/delete-account/index.ts`, whose CORS allowlist is what
+ * lets a browser on that address delete a party). `invite.test.ts` fails if the two differ.
+ *
+ * WHAT IS DELIBERATELY NOT HERE, AND WHY EACH IS SAFE. `INVITE_ORIGIN`, `app.json`'s
+ * associated domains and the QR all stay on the pages.dev host: a universal link needs a
+ * native build to change, and a QR printed with either address must still open. A scan of a
+ * link on a host in this list is accepted by `codeFromScan`; nothing we mint points at it.
+ * Supabase auth needs no entry at all: sign-in is a six-digit code (no redirect link is in
+ * any template) and anonymous sign-in has no origin check.
+ */
+export const ALSO_SERVED_FROM: readonly string[] = [];
+
+/**
  * Every origin a `/i/CODE` link may legitimately arrive from.
  *
  * `retired` IS A PARAMETER FOR THE SAME REASON `icsFor` TAKES A CLOCK: a test that cannot
@@ -81,8 +98,9 @@ export const RETIRED_ORIGINS: readonly string[] = [];
  */
 export function acceptedOrigins(
   retired: readonly string[] = RETIRED_ORIGINS,
+  alsoServed: readonly string[] = ALSO_SERVED_FROM,
 ): readonly string[] {
-  return [INVITE_ORIGIN, ...retired];
+  return [INVITE_ORIGIN, ...alsoServed, ...retired];
 }
 
 /**

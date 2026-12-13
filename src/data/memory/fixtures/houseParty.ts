@@ -18,7 +18,11 @@ import { wallClockToInstant } from '@/lib/format';
 import type { Seed } from '../MemoryRepository';
 import { previewOf } from './preview';
 
-const DAY = '2026-11-08';
+// DERIVED FROM THE CLOCK, NOT A LITERAL (#75). A free event closes 168 hours after it starts,
+// and this seed held 2026-11-08 until that window passed on 15 Nov: eight MemoryRepository
+// tests then failed with "Blocked by plan: closed" under a clean git log. Yesterday, like
+// wedding.ts, so the party is always inside its window.
+const DAY = new Date(Date.now() - 24 * 60 * 60_000).toISOString().slice(0, 10);
 const ZONE = 'America/New_York';
 
 /**

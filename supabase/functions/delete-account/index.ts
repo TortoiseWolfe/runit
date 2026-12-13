@@ -78,9 +78,17 @@ type Payload = { dry_run?: boolean; limit?: number; event?: string };
  * CSRF hole; naming the origins is defence in depth and costs nothing. Our Pages host and its
  * preview subdomains, plus localhost for development.
  */
+/**
+ * Other addresses the same web app is served from (the public .tech domain). Written by
+ * `pnpm site:add-origin`, and held equal to `ALSO_SERVED_FROM` in src/lib/invite.ts by
+ * `invite.test.ts`: this file is Deno and cannot import the app's module.
+ */
+const ALSO_SERVED_FROM: string[] = [];
+
 const corsFor = (req: Request): Record<string, string> => {
   const origin = req.headers.get('Origin') ?? '';
   const ours = /^https:\/\/([a-z0-9-]+\.)?runit-app\.pages\.dev$/.test(origin) ||
+    ALSO_SERVED_FROM.includes(origin) ||
     /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
   return ours
     ? {

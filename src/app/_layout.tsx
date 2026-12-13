@@ -17,6 +17,7 @@ import { Stack } from 'expo-router';
    change here and nothing else. */
 import { MemoryRepository } from '@/data/memory/MemoryRepository';
 import { weddingSeed } from '@/data/memory/fixtures/wedding';
+import { demoSeed } from '@/data/memory/fixtures/demo';
 import { emptySeed } from '@/data/memory/fixtures/empty';
 import { guestSeed } from '@/data/memory/fixtures/guest';
 import { housePartySeed } from '@/data/memory/fixtures/houseParty';
@@ -222,6 +223,13 @@ export default function RootLayout() {
     typeof window.location?.search === 'string' &&
     new URLSearchParams(window.location.search).get('stale') === '1';
 
+  /** `?demo=1` -- a cold visitor who can reach the standing demo party by its code alone. */
+  const demoWorld =
+    fidelity &&
+    typeof window !== 'undefined' &&
+    typeof window.location?.search === 'string' &&
+    new URLSearchParams(window.location.search).get('demo') === '1';
+
   const invitedWorld =
     fidelity &&
     typeof window !== 'undefined' &&
@@ -318,7 +326,9 @@ export default function RootLayout() {
             // it has to be read before the plainer flag can claim the same request.
             // Order matters: each is a strictly more furnished empty world, so the richer
             // flags have to be read before a plainer one claims the same request.
-            freeWorld
+            demoWorld
+              ? demoSeed
+              : freeWorld
               ? housePartySeed
               : guestWorld
               ? guestSeed
@@ -338,7 +348,7 @@ export default function RootLayout() {
               ...(staleWorld ? { connection: 'stale' as const } : {}),
             },
           ),
-    [flaky, emptyWorld, invitedWorld, staleWorld, hostingWorld, freshWorld, endedWorld, guestWorld, freeWorld],
+    [flaky, demoWorld, emptyWorld, invitedWorld, staleWorld, hostingWorld, freshWorld, endedWorld, guestWorld, freeWorld],
   );
 
   const app = (
