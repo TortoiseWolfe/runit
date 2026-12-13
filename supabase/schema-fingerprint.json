@@ -2,7 +2,15 @@
   "capturedFrom": "a LOCAL build of supabase/migrations/, verified group-for-group against the LIVE project qwusbxallkbzfladvgfx",
   "capturedAt": "2026-10-05",
   "verifiedAgainst": "Re-captured 2026-10-05 after #89's wrong-code budget (code_attempts, guard_code_misses, record_code_miss, legacy_code_errors, join_event's third argument, event_preview as plpgsql, claim_host's collapse) was applied to production in one transaction. PRODUCTION WAS RE-CHECKED: before the apply it matched the previous baseline in all six groups; the delta was first rehearsed on a local build of main's migration and fingerprinted identical to a fresh build of the new one; after the apply production's schema-fingerprint.sql through the Management API matched that fresh build group for group. Re-captured 2026-10-04 after the Event tier's max_guests went 300 -> 200 in production (the owner's call, to fit the Supabase free plan's ~200 live connections); tier_limits hash moves. PRODUCTION WAS RE-CHECKED: schema-fingerprint.sql through the Management API and against a local build of supabase/migrations/, all six groups identical. Earlier the same day: #90's retention floor, spec 008's attach_guest_list and the 09-23 review delta, each verified the same way. Constraints are still not one of the six groups (#68).",
-  "howToRefresh": "pnpm schema:fingerprint --write, and only after re-checking production. See docs/lane-e.md and issue #49.",
+  "expectedDivergence": [
+    {
+      "group": "functions",
+      "fingerprint": "87e65f33b95a1eb17d307d8e68b2565f",
+      "until": "2026-12-14",
+      "reason": "The .TECH entry's demo party adds two functions (demo_event_code, demo_reset), 52 -> 54, to the migration. Production does not have them until the Sunday 13 Dec window. After the apply, run schema-fingerprint.sql against production; when it reads 54 @ 87e65f33b95a, delete this entry and run pnpm schema:fingerprint --write, and say in that commit that production was re-checked. The merge waits on that check."
+    }
+  ],
+  "howToRefresh":"pnpm schema:fingerprint --write, and only after re-checking production. See docs/lane-e.md and issue #49.",
   "schema": {
     "columns": {
       "n": 144,

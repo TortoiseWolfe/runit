@@ -2827,6 +2827,64 @@ begin
   execute 'reset role';
   update public.app_settings set value = 'true'::jsonb where key = 'legacy_code_errors';
 
+  -- THE STANDING DEMO PARTY (.TECH No Excuses). A stranger walks in with no code typed, so what
+  -- they can reach is the whole of the safety argument. demo_reset() is the only thing that
+  -- makes it, and it must be a thing no client can call.
+  perform set_config('request.jwt.claims', json_build_object('sub',zuid,'role','authenticated')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.demo_reset();
+    out := out || 'FAIL a signed-in client could call demo_reset';
+  exception when others then
+    out := out || format('%s a client cannot call demo_reset (%s)', case when sqlstate = '42501' then 'PASS' else 'FAIL' end, sqlstate);
+  end;
+  execute 'reset role';
+  perform public.demo_reset();
+  select count(*) into n from public.events e
+   where e.code = public.demo_event_code() and e.photo_moderation and e.tier = 'event';
+  out := out || format('%s the reset makes the demo party with photo approval on (%s)', case when n = 1 then 'PASS' else 'FAIL' end, n);
+  select count(*) into n from public.hosts h join public.events e on e.id = h.event_id where e.code = public.demo_event_code();
+  out := out || format('%s nobody holds the host seat of the demo party (%s seats)', case when n = 0 then 'PASS' else 'FAIL' end, n);
+  select count(*) into n from public.schedule_items s join public.events e on e.id = s.event_id where e.code = public.demo_event_code();
+  out := out || format('%s the demo party starts with its three-row run of show (%s)', case when n = 3 then 'PASS' else 'FAIL' end, n);
+  perform set_config('request.jwt.claims', json_build_object('sub',zuid,'role','authenticated')::text, true);
+  execute 'set local role authenticated';
+  g1 := public.join_event(public.demo_event_code(), 'Guest 0001', true);
+  out := out || format('%s a stranger joins the demo party with its public code', case when g1 is not null then 'PASS' else 'FAIL' end);
+  for i in 1..3 loop
+    insert into public.photos (id,event_id,folder_id,uploaded_by_guest_id,uploaded_by_name,hue,storage_path)
+    select gen_random_uuid(), e.id, e.active_folder_id, g1, 'Guest 0001', i, null
+      from public.events e where e.code = public.demo_event_code();
+  end loop;
+  begin
+    insert into public.photos (id,event_id,folder_id,uploaded_by_guest_id,uploaded_by_name,hue,storage_path)
+    select gen_random_uuid(), e.id, e.active_folder_id, g1, 'Guest 0001', 4, null
+      from public.events e where e.code = public.demo_event_code();
+    out := out || 'FAIL one stranger sent a fourth photo to the demo party';
+  exception when others then
+    out := out || format('%s one stranger is held to three photos in the demo party (%s)', case when sqlstate = '54023' then 'PASS' else 'FAIL' end, sqlstate);
+  end;
+  begin
+    insert into public.broadcasts (event_id, author_name, author_role_label, kind, body)
+    select e.id, 'Guest 0001', 'Host', 'announcement', 'free pizza' from public.events e where e.code = public.demo_event_code();
+    out := out || 'FAIL a stranger posted an announcement in the demo party';
+  exception when others then
+    out := out || format('%s a stranger cannot post an announcement in the demo party (%s)', case when sqlstate in ('42501','P0001') then 'PASS' else 'FAIL' end, sqlstate);
+  end;
+  begin
+    insert into public.schedule_items (event_id, position, time_label, title)
+    select e.id, 9, 'Now', 'mine' from public.events e where e.code = public.demo_event_code();
+    out := out || 'FAIL a stranger edited the run of show in the demo party';
+  exception when others then
+    out := out || format('%s a stranger cannot edit the demo party''s run of show (%s)', case when sqlstate = '42501' then 'PASS' else 'FAIL' end, sqlstate);
+  end;
+  execute 'reset role';
+  perform public.demo_reset();
+  select count(*) into n from public.guests g join public.events e on e.id = g.event_id where e.code = public.demo_event_code();
+  out := out || format('%s the next reset clears the stranger''s seat (%s guests)', case when n = 0 then 'PASS' else 'FAIL' end, n);
+  select count(*) into n from public.song_requests s join public.events e on e.id = s.event_id where e.code = public.demo_event_code();
+  out := out || format('%s the next reset restores exactly the three seeded songs (%s)', case when n = 3 then 'PASS' else 'FAIL' end, n);
+
   select count(*) into fails from unnest(out) x where x like 'FAIL%';
   raise exception using message =
     format('%s FAILURE(S). %s', fails, array_to_string(out, E'\n  '));

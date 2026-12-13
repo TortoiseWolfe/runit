@@ -32,6 +32,7 @@ import { AccountRow } from '@/components/ui/AccountRow';
 import { ReportLink } from '@/components/ui/ReportLink';
 import { MyEventsList } from "@/components/ui/MyEventsList";
 import { whenAndWhere } from "@/lib/format";
+import { DEMO_CODE, demoNickname } from "@/lib/demo";
 import { shareIcs } from "@/lib/share";
 import {
   alpha,
@@ -174,6 +175,17 @@ export function JoinScreen() {
     // window does not resize, so nothing moves the toast out from under the IME.
     Keyboard.dismiss();
     const ok = await join(code, nickname, hostKey);
+    if (ok) setJoined(true);
+  };
+
+  /**
+   * "Try the demo party": the door for somebody with no code. It goes through the same `join`
+   * as the form -- same toast, same navigation -- with the standing demo code and a name nobody
+   * typed, so there is exactly one way into a party and the demo cannot grow a second.
+   */
+  const onTryDemo = async () => {
+    Keyboard.dismiss();
+    const ok = await join(DEMO_CODE, demoNickname(), "");
     if (ok) setJoined(true);
   };
 
@@ -623,6 +635,20 @@ export function JoinScreen() {
             size="lg"
             label={joined ? "You're in ✓" : "Run it"}
           />
+
+          {/* NO CODE? A DEMO PARTY. Drawn only when there is no invitation on screen: somebody
+              holding a link has a party to join and this would be a second, competing door.
+              It is the whole front door for a visitor from the website, who has no code. */}
+          {!invite && !joined && (
+            <Button
+              onPress={onTryDemo}
+              testID="join-try-demo"
+              size="md"
+              variant="secondary"
+              label="No code? Try the demo party"
+              accessibilityHint="Joins a shared practice party with a made-up name. No sign-up."
+            />
+          )}
 
           {/* join() reports both outcomes through the toast -- the welcome on the
               way to Chat, and "That code doesn't match an event." when it doesn't.
