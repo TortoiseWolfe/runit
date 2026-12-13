@@ -46,6 +46,7 @@
     "audit:guest-build": "node tools/audit-guest-build.mjs",
     "prove:guest": "node tools/prove-guest-web.mjs",
     "prove:demo-webkit": "node tools/prove-demo-webkit.mjs",
+    "prove:demo-live": "node tools/prove-demo-live.mjs",
     "prove:web-scan": "node tools/prove-web-scan.mjs",
     "deploy:web": "node tools/deploy-web.mjs",
     "smoke:live": "node tools/smoke-live.mjs",
