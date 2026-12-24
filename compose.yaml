@@ -11,6 +11,8 @@ services:
       context: .
       dockerfile: docker/checks.Dockerfile
     image: runit-checks:local
+    # A ceiling, not a measurement: a container with none can take the whole machine.
+    mem_limit: 8g
     init: true
     working_dir: /app
     user: "1000:1000"
@@ -40,6 +42,7 @@ services:
   # One-off shell for poking at a failure inside the same image.
   shell:
     extends: checks
+    mem_limit: 8g
     command: ["bash"]
     stdin_open: true
     tty: true
